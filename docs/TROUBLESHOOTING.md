@@ -43,3 +43,27 @@ Android shows `Connected. Installed models: (none). Run a scenario to verify too
 ## The assistant says "PlumbCheck isn't running"
 
 Open the PlumbCheck app, or let the assistant call `plumbcheck_start_app`. If the app is open and the message persists, the app and the connection use different workspace folders: `plumbcheck_status` shows the folder the connection reads (`bridgeFile`), and the app logs `PlumbCheck workspace: <folder>` on start. Remove any `PLUMBCHECK_BRIDGE` or `PLUMBCHECK_HOME` setting that points elsewhere.
+
+## `npx plumbcheck control` times out or shows "Connection closed" behind a proxy
+
+**Likely cause**. MCP clients usually start stdio servers with a reduced environment. On networks that intercept TLS (corporate proxies or some antivirus software), Node.js needs [`NODE_EXTRA_CA_CERTS`](https://nodejs.org/api/cli.html#node_extra_ca_certsfile) to trust the proxy's root certificate. When the client strips that variable, `npx -y plumbcheck control` hangs waiting on `npm` and the client reports a timeout or `Connection closed`.
+
+**Fix**. Pass `NODE_EXTRA_CA_CERTS` in the MCP client's server configuration:
+
+```json
+"plumbcheck": {
+  "command": "npx",
+  "args": ["-y", "plumbcheck", "control"],
+  "env": {
+    "NODE_EXTRA_CA_CERTS": "C:\\path\\to\\corp-ca.pem"
+  }
+}
+```
+
+In Claude Code, pass `-e` before the server name:
+
+```sh
+claude mcp add -e NODE_EXTRA_CA_CERTS=/path/to/corp-ca.pem plumbcheck -- npx -y plumbcheck control
+```
+
+See the [assistant integration guide](ASSISTANT_INTEGRATION.md) for other ways to connect without `npx`.

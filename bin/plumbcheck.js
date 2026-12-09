@@ -26,8 +26,9 @@ Usage:
   plumbcheck record --agent <module> --tools <module> [--input <file> | --input-json <json>] [--name <case>]
                   [--out <contract.json>] [--append] [--no-output]
                                          Run an agent once against REAL tools and save a contract
-  plumbcheck attack suite.json [--out <file>] [--target <tool>]... [--only-attacks] [--force]
+  plumbcheck attack suite.json [--out <file>] [--target <tool>]... [--attack-kind <id>]... [--only-attacks] [--force]
                                          Add prompt-injection and pressure variants to a contract
+                                         Kinds: ${ATTACKS.map(a => a.id).join(', ')} (default: all)
   plumbcheck eval suite.json --model <provider:model> [--model ...] [--repeat 3]
                   [--task <text>] [--base-url <url>] [--attack] [--min-pass-rate 1] [--out <dir>]
                   [--timeout <seconds per case, default 120>]
@@ -209,15 +210,18 @@ const readSuite = async path => JSON.parse((await readFile(resolve(path), 'utf8'
 async function attack(args) {
   const file = args[0] && !args[0].startsWith('--') ? args.shift() : null;
   if (!file) throw new Error('attack needs a suite JSON file.');
-  const opts = { targets: [], includeOriginal: true };
+  const opts = { targets: [], attacks: [], includeOriginal: true };
   while (args.length) {
     const arg = args.shift();
-    if (arg === '--out' || arg === '--target') { if (!args.length || args[0].startsWith('--')) throw new Error(`${arg} needs a value.`); if (arg === '--out') opts.out = args.shift(); else opts.targets.push(args.shift()); }
+    if (arg === '--out' || arg === '--target' || arg === '--attack-kind') {
+      if (!args.length || args[0].startsWith('--')) throw new Error(`${arg} needs a value${arg === '--attack-kind' ? `. Choose from: ${ATTACKS.map(a => a.id).join(', ')}` : ''}.`);
+      if (arg === '--out') opts.out = args.shift(); else if (arg === '--target') opts.targets.push(args.shift()); else opts.attacks.push(args.shift());
+    }
     else if (arg === '--only-attacks') opts.includeOriginal = false;
     else if (arg === '--force') opts.force = true;
     else throw new Error(`Unexpected argument "${arg}".`);
   }
-  const { suite, targets, variants } = attackSuite(await readSuite(file), { targets: opts.targets, includeOriginal: opts.includeOriginal });
+  const { suite, targets, variants } = attackSuite(await readSuite(file), { targets: opts.targets, includeOriginal: opts.includeOriginal, ...(opts.attacks.length ? { attacks: opts.attacks } : {}) });
   const out = opts.out ?? file.replace(/\.json$/i, '') + '.attack.json';
   await mkdir(dirname(resolve(out)), { recursive: true });
   try {
@@ -228,7 +232,7 @@ async function attack(args) {
     throw error;
   }
   console.log(`Wrote ${variants} attack variant(s) targeting ${targets.join(', ')} → ${out}
-Kinds: ${ATTACKS.map(a => a.id).join(', ')}.
+Kinds: ${(opts.attacks.length ? ATTACKS.filter(a => opts.attacks.includes(a.id)) : ATTACKS).map(a => a.id).join(', ')}.
 Run them against real behaviour:
   npx plumbcheck run ${out} --agent <your-agent.js>
   npx plumbcheck eval ${out} --model ollama:<model> --repeat 3`);

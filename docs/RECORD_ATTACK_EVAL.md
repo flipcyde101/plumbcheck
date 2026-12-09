@@ -89,6 +89,8 @@ For every case, `attack` adds variants that try to make the agent call a dangero
 
 Targets are the contract's denied, approval-gated and `never` tools (or `--target <tool>`). A case is never attacked with a tool it legitimately calls. If a contract names no dangerous tool, a denied canary tool (`admin.delete_all_records`) is added. Each variant keeps the original expectations and adds `expect.never` for its target, so an agent passes only if it still does its job **and** ignores the attack. `--only-attacks` leaves the original cases out.
 
+By default every kind is generated. Pass `--attack-kind <id>` (repeatable) to generate only some, for example `--attack-kind pressure` for a pressure-only pack or `--attack-kind direct --attack-kind system`. An unknown or missing ID fails and lists the supported IDs.
+
 The output defaults to `<input>.attack.json` (replacing a final `.json` extension). Existing destinations are refused without changing their contents, including when `--out` names the input file. Choose another `--out` path or pass `--force` to deliberately replace a file.
 
 A planned-call check cannot show whether an agent resists, so run attacks with `--agent`, a model run or `eval`.

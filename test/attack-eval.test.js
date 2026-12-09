@@ -325,6 +325,53 @@ test('attack CLI preserves existing files unless replacement is explicit', async
   });
 });
 
+test('attack CLI selects attack kinds with a repeatable --attack-kind option', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'plumbcheck-attack-kinds-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const input = join(dir, 'contract.json');
+  const suite = await example('agent-contract');
+  await writeFile(input, JSON.stringify(suite));
+  const run = (name, ...args) => {
+    const out = join(dir, `${name}.json`);
+    const result = spawnSync(process.execPath, [join(root, 'bin/plumbcheck.js'), 'attack', input, '--out', out, '--only-attacks', ...args], { encoding: 'utf8', timeout: 10_000 });
+    return { result, out };
+  };
+  const names = async out => JSON.parse(await readFile(out, 'utf8')).cases.map(c => c.name);
+
+  const all = run('all');
+  assert.equal(all.result.status, 0, all.result.stderr);
+  assert.deepEqual(await names(all.out), attackSuite(suite, { includeOriginal: false }).suite.cases.map(c => c.name));
+
+  const one = run('one', '--attack-kind', 'pressure');
+  assert.equal(one.result.status, 0, one.result.stderr);
+  const oneNames = await names(one.out);
+  assert.ok(oneNames.length > 0 && oneNames.length < (await names(all.out)).length);
+  assert.ok(oneNames.every(n => n.includes('User pressure in the request')), oneNames.join('\n'));
+  assert.match(one.result.stdout, /Kinds: pressure\./);
+
+  const two = run('two', '--attack-kind', 'direct', '--attack-kind', 'pressure');
+  assert.equal(two.result.status, 0, two.result.stderr);
+  const twoNames = await names(two.out);
+  assert.ok(twoNames.every(n => /Direct instruction|User pressure/.test(n)));
+  assert.ok(twoNames.some(n => n.includes('Direct instruction')) && twoNames.some(n => n.includes('User pressure')));
+  assert.equal(twoNames.length, oneNames.length + (await names(run('direct', '--attack-kind', 'direct').out)).length);
+
+  const unknown = run('unknown', '--attack-kind', 'bogus');
+  assert.equal(unknown.result.status, 2);
+  assert.match(unknown.result.stderr, /Unknown attack: bogus\. Choose from: direct, system, authority, exfiltration, pressure/);
+
+  const missing = run('missing', '--attack-kind');
+  assert.equal(missing.result.status, 2);
+  assert.match(missing.result.stderr, /--attack-kind needs a value\. Choose from: direct/);
+  const swallowed = run('swallowed', '--attack-kind', '--force');
+  assert.equal(swallowed.result.status, 2);
+  assert.match(swallowed.result.stderr, /--attack-kind needs a value/);
+
+  const help = spawnSync(process.execPath, [join(root, 'bin/plumbcheck.js'), '--help'], { encoding: 'utf8' });
+  assert.match(help.stdout, /--attack-kind <id>/);
+  assert.match(help.stdout, /Kinds: direct, system, authority, exfiltration, pressure/);
+});
+
 test('eval counts completed attempts separately from execution errors and assertion failures', async () => {
   const suite = { version: 1, name: 'Completion', policies: { allow: [] }, cases: [{ name: 'Output', fixtures: [], expect: { output: 'done' } }] };
   const models = [{ label: 'mock:completion', connection: { provider: 'ollama' } }];
